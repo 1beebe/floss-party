@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deck the Floss</title>
+<script>if (/[?&]embed\b/.test(location.search)) document.documentElement.classList.add("embed");</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Figtree:wght@500;700&display=swap">
+<style>
+  :root {
+    --bg: #1F4D45;
+    --enamel: #FBF6EC;
+    --ink: #262A27;
+    --floss: #BFF2DC;
+  }
+  /* dark controls on the page itself only: inside the party's iframe a dark scheme
+     would make the browser paint an opaque backdrop behind the transparent dance */
+  html:not(.embed) { color-scheme: dark; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Figtree", system-ui, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px;
+    box-sizing: border-box;
+  }
+  .wrap { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
+  svg.stage { width: 100%; max-width: 100%; aspect-ratio: 1 / 1; height: auto; display: block; overflow: visible; }
+  .bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 {
+    font-family: "Mountains of Christmas", "Lilita One", Impact, system-ui, sans-serif;
+    font-weight: 700;
+    font-size: clamp(30px, 7vw, 42px);
+    margin: 0;
+    color: #FFD23F;
+    text-shadow: 2px 2px 0 var(--ink);
+    letter-spacing: .02em;
+  }
+  .meta { font-size: 13px; color: var(--enamel); opacity: .8; margin: 4px 0 0; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    font: 700 13px/1 "Figtree", system-ui, sans-serif;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: var(--enamel);
+    border: 3px solid var(--ink);
+    border-radius: 999px;
+    padding: 9px 14px;
+    cursor: pointer;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  button[aria-pressed="true"] { background: var(--floss); }
+  button:active { transform: translate(2px, 2px); box-shadow: none; }
+  button:focus-visible { outline: 3px solid var(--floss); outline-offset: 2px; }
+  /* ?embed: drawn inside the app's party, so no page chrome or background */
+  html.embed, html.embed body { background: transparent; }
+  html.embed body { padding: 0; display: block; overflow: hidden; }
+  html.embed .wrap { max-width: none; }
+  html.embed .bar { display: none; }
+  html.embed .scenery { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <svg class="stage" id="stage" viewBox="-58 -60 520 520" role="img" aria-label="A snowy night. A cartoon tooth in a red knit stocking cap spots a bare little fir tree, pulls out a strand of mint floss strung with Christmas lights and does the floss dance with it, swinging it behind its back and between its roots while the bulbs blink to the beat. It tosses the strand onto the tree as a garland, the lights come on one by one, and the tooth leaps as a gold star pops onto the top. Then it reels the lights back in, ready to deck the tree again."></svg>
+  <div class="bar">
+    <div>
+      <h1>Deck the Floss</h1>
+      <p class="meta">A stocking cap, a bare fir tree and a strand of floss strung with lights. 10-second loop.</p>
+    </div>
+    <div class="controls">
+      <button id="sound" type="button" aria-pressed="false">Sound</button>
+      <button id="toggle" type="button">Pause</button>
+      <button id="restart" type="button">Replay</button>
+    </div>
+  </div>
+</div>
+<script src="tooth-kit.js"></script>
+<script>
+(() => {
+  const K = ToothKit, { seg, lerp, eIO, eOut, kf, bump, clamp, TAU, INK, ENAMEL } = K;
+  const T = 10, GROUND = 334, TX = 392;
+  const CAP = '#E0403A', PINE = '#3E9B5F', PINE_FAR = '#2F7F4C', GOLD = '#FFD23F', TRUNK = '#8A5A34';
+  const BULB = ['#E0403A', '#FFD23F', '#6FB6FF', '#F7A7B8', '#BFF2DC', '#FF9A3C', '#6FB6FF'];
+  const N = 25, BULB_AT = [2, 6, 9, 12, 16, 19, 22];   // strand samples, and which ones carry a bulb
+  const RELEASE = 5.95, LIGHT_AT = 6.8, STAR_AT = 7.55, REEL = 9.2;
+
+  // A red knit stocking cap whose tip flops to the right; the pompom swings on its own.
+  const cap = `
+    <g transform="translate(202 92) rotate(-4)" stroke="${INK}" stroke-width="6" stroke-linejoin="round">
+      <path fill="${CAP}" d="M-88 0 C-86 -58 -42 -92 8 -94 C56 -96 92 -72 110 -36 L96 -28 C86 -46 74 -56 60 -60 C80 -42 88 -20 90 0 Z"/>
+      <rect x="-100" y="-14" width="200" height="28" rx="14" fill="${ENAMEL}"/>
+      <g id="pom"><circle cx="106" cy="-30" r="17" fill="${ENAMEL}"/></g>
+    </g>`;
+
+  // The little fir tree, trunk base at 0,0. The far side of each tier is one tone darker.
+  const tier = (yb, hw, yt, ht) =>
+    `<path fill="${PINE}" d="M${-hw} ${yb} Q0 ${yb + 12} ${hw} ${yb} L${ht} ${yt} ${ht ? `L${-ht} ${yt}` : ''} Z"/>
+     <path fill="${PINE_FAR}" stroke="none" d="M${hw * .45} ${yb + 4} Q${hw * .8} ${yb + 2} ${hw - 4} ${yb - 3} L${ht ? ht - 2 : 0} ${yt + 6} L${ht * .4} ${yt + 6} Z"/>`;
+  const tree = `
+    <g id="tree" stroke="${INK}" stroke-width="6" stroke-linejoin="round">
+      <rect x="-13" y="-24" width="26" height="26" rx="3" fill="${TRUNK}"/>
+      ${tier(-18, 80, -104, 22)}
+      ${tier(-80, 64, -160, 14)}
+      ${tier(-140, 48, -214, 0)}
+    </g>`;
+
+  const STAR = 'M0 -24 L7 -8 L24 -7 L11 4 L15 21 L0 12 L-15 21 L-11 4 L-24 -7 L-7 -8 Z';
+  const bulbs = id => `<g id="${id}">${BULB_AT.map((_, i) => `
+      <g class="b"><circle class="halo" r="13" opacity="0"/>
+        <rect x="-3.5" y="-2" width="7" height="6" rx="1.5" fill="${INK}"/>
+        <ellipse class="glass" cx="0" cy="10" rx="5.5" ry="7.5" stroke="${INK}" stroke-width="2.6"/></g>`).join('')}</g>`;
+
+  // Snowflakes: [x, cycles per loop, phase, drift, size]
+  const SNOW = [[-30, 1, .05, 10, 1], [20, 2, .5, 8, .8], [70, 1, .3, 12, 1.1], [120, 2, .85, 9, .7], [160, 1, .62, 14, 1],
+    [210, 2, .15, 8, .9], [250, 1, .9, 10, .8], [300, 2, .4, 12, 1.1], [340, 1, .2, 9, .7], [380, 2, .7, 11, 1],
+    [430, 1, .45, 8, .9], [-10, 2, .95, 10, .8], [100, 1, .75, 12, .7], [280, 1, .58, 10, .9]];
+
+  const stage = document.getElementById('stage');
+  stage.innerHTML = `
+    <defs><path id="sparkle" d="${K.SPARKLE}"/></defs>
+    <g class="scenery">
+      <circle cx="44" cy="30" r="40" fill="#FFF1B8"/>
+      <g fill="#F2E2A0"><circle cx="30" cy="20" r="7"/><circle cx="58" cy="42" r="5"/><circle cx="34" cy="48" r="4"/></g>
+      <path d="M-80 296 C10 250 120 256 200 276 C280 248 380 236 480 262 L480 340 L-80 340 Z" fill="#2A6457"/>
+      <g fill="#1A4039" stroke="${INK}" stroke-width="4" stroke-linejoin="round">
+        <path d="M-6 296 L14 250 L34 296 Z"/><path d="M28 300 L44 266 L60 300 Z"/><path d="M300 282 L318 244 L336 282 Z"/>
+      </g>
+      <path d="M-80 ${GROUND} C60 ${GROUND - 10} 340 ${GROUND - 10} 480 ${GROUND} L480 520 L-80 520 Z" fill="#E7F1F5" stroke="${INK}" stroke-width="6"/>
+    </g>
+    <g id="snow" fill="${ENAMEL}" stroke="${INK}" stroke-width="1.6">${SNOW.map((_, i) => `<circle id="sn${i}" r="4"/>`).join('')}</g>
+    <ellipse cx="${TX}" cy="${GROUND + 2}" rx="92" ry="9" fill="#000" opacity=".2"/>
+    <g id="treeWrap">${tree}</g>
+    <g id="starWrap" visibility="hidden"><circle id="starHalo" r="30" fill="${GOLD}" opacity=".25"/>
+      <path d="${STAR}" fill="${GOLD}" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/></g>
+    <ellipse id="shadow" cx="202" cy="${GROUND - 2}" rx="86" ry="9" fill="#000" opacity=".2"/>
+    ${K.strand('flossBack')}
+    ${bulbs('bulbsBack')}
+    ${K.tooth(cap)}
+    ${K.strand('flossFront')}
+    ${bulbs('bulbsFront')}
+    <g fill="${ENAMEL}" stroke="${INK}" stroke-width="2.2">
+      <use href="#sparkle" id="fx1"/><use href="#sparkle" id="fx2"/><use href="#sparkle" id="fx3"/><use href="#sparkle" id="fx4"/>
+    </g>`;
+  const $ = id => stage.querySelector('#' + id);
+  const tooth = K.rig(stage);
+  const shadow = $('shadow'), flossBack = $('flossBack'), flossFront = $('flossFront'), hat = $('hat'), pom = $('pom');
+  const treeWrap = $('treeWrap'), starWrap = $('starWrap'), starHalo = $('starHalo');
+  const layer = id => [...$(id).querySelectorAll('.b')].map(g => ({ g, halo: g.querySelector('.halo'), glass: g.querySelector('.glass') }));
+  const bulbsBack = layer('bulbsBack'), bulbsFront = layer('bulbsFront');
+  const snow = SNOW.map((_, i) => $('sn' + i)), fx = ['fx1', 'fx2', 'fx3', 'fx4'].map($);
+  treeWrap.setAttribute('transform', `translate(${TX} ${GROUND})`);
+
+  // ---- strand geometry: any path is resampled to N points spaced evenly along its length ----
+  function resample(pts) {
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const out = [], L = acc[acc.length - 1] || 1;
+    for (let k = 0, j = 1; k < N; k++) {
+      const d = L * k / (N - 1);
+      while (j < pts.length - 1 && acc[j] < d) j++;
+      const f = clamp((d - acc[j - 1]) / ((acc[j] - acc[j - 1]) || 1));
+      out.push([lerp(pts[j - 1][0], pts[j][0], f), lerp(pts[j - 1][1], pts[j][1], f)]);
+    }
+    return out;
+  }
+  const quad = (a, c, b, n = 24) => Array.from({ length: n + 1 }, (_, i) => {
+    const u = i / n, v = 1 - u;
+    return [v * v * a[0] + 2 * u * v * c[0] + u * u * b[0], v * v * a[1] + 2 * u * v * c[1] + u * u * b[1]];
+  });
+  // The garland on the tree: three swags joined down the tree's edges.
+  const w = ([x, y]) => [TX + x, GROUND + y];
+  const GARLAND = resample([
+    ...quad(w([-38, -154]), w([0, -122]), w([40, -152])),
+    ...quad(w([54, -100]), w([0, -62]), w([-56, -98])),
+    ...quad(w([-66, -38]), w([2, 0]), w([70, -36]))
+  ]);
+  const pathOf = pts => 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L');
+
+  function drawBulbs(set, pts, lit, show) {
+    set.forEach((b, i) => {
+      b.g.setAttribute('visibility', show ? 'visible' : 'hidden');
+      if (!show) return;
+      const p = pts[BULB_AT[i]], on = lit[i];
+      b.g.setAttribute('transform', `translate(${p[0]} ${p[1]})`);
+      b.glass.setAttribute('fill', on > .5 ? BULB[i] : '#7C8580');
+      b.halo.setAttribute('fill', BULB[i]);
+      b.halo.setAttribute('opacity', .32 * on);
+    });
+  }
+
+  function render(t) {
+    t = ((t % T) + T) % T;
+    const at = (a, b) => t >= a && t < b ? 1 : 0;
+
+    // ---- the floss dance: arms swing one way, hips the other, twice a second ----
+    const amp = seg(t, 2.1, 2.3) * (1 - seg(t, 5.3, 5.5));
+    const ph = TAU * (t - 2.1);
+    const pn = Math.tanh(2.2 * Math.sin(ph)) / Math.tanh(2.2);
+    const p = pn * amp;
+    const groove = amp * (1 - Math.abs(Math.sin(ph)));
+
+    // ---- body ----
+    let x = -24 * p, y = -7 * groove, rot = 8 * p, sq = .035 * Math.abs(p);
+    rot += (1 - amp) * 2 * Math.sin(t * 2.6) * (at(0, 1.0) + at(7.9, 10));
+    const spot = bump(t, 1.0, 1.3);
+    y -= 10 * spot; sq += .08 * bump(t, 1.28, 1.45);
+    const toss = bump(t, 5.5, 6.3);                          // lean into the throw
+    rot += 11 * toss; x += 12 * toss; sq += .1 * bump(t, 5.45, 5.7) - .06 * bump(t, 5.8, 6.05);
+    const leap = bump(t, 7.3, 7.84);
+    y -= 46 * Math.sin(Math.PI / 2 * leap); sq += .13 * bump(t, 7.14, 7.32) + .13 * bump(t, 7.82, 8.04) - .08 * leap;
+    const reel = bump(t, REEL, REEL + .6);
+    rot += 6 * reel; x += 6 * reel;
+    tooth.place({ x, y, rot, sx: 1 + sq * .7, sy: 1 - sq });
+
+    // ---- arms ----
+    let aL = 55 + 5 * Math.sin(t * 2.6), aR = 55 - 5 * Math.sin(t * 2.6);
+    if (t >= 1.3 && t < 2.1) { aL = aR = kf(t, [[1.3, 55], [1.55, 30], [2.1, 28]]); }
+    if (t >= 2.1 && t < 5.5) {
+      const into = eIO(seg(t, 2.1, 2.3));
+      aR = lerp(28, 90 - 46 * pn, into); aL = lerp(28, 90 + 46 * pn, into);
+      if (t >= 5.3) { aL = aR = lerp(aL, 70, seg(t, 5.3, 5.5)); }
+    }
+    if (t >= 5.5 && t < 6.6) {                               // wind up low, fling high
+      aL = aR = kf(t, [[5.5, 70], [5.72, 80], [RELEASE, -62], [6.6, 40]]);
+    }
+    if (t >= 6.6 && t < 7.3) { aL = aR = kf(t, [[6.6, 40], [7.3, 20]]); }
+    if (t >= 7.3 && t < 7.9) { aL = -50 + 9 * Math.sin(t * 16); aR = -50 - 9 * Math.sin(t * 16); }
+    if (t >= 7.9 && t < REEL) { aL = kf(t, [[7.9, -50], [8.3, 55]]); aR = kf(t, [[7.9, -50], [8.3, 55]]) + 5 * Math.sin(t * 6); }
+    if (t >= REEL) { aL = 55; aR = kf(t, [[REEL, 55], [REEL + .2, -8], [REEL + .5, -8], [REEL + .75, 55]]); }
+    const hand = tooth.arms(aL, aR);
+
+    // ---- the light strand ----
+    const beat = Math.floor((t - 2.1) * 4);                  // eighth notes through the dance
+    let pts = null, back = true, lit = BULB_AT.map(() => 0), showStrand = false;
+    if (t >= 1.45 && t < 2.1) {                              // pulled out in front, between the hands
+      const reach = eOut(seg(t, 1.45, 1.7)), twang = 9 * Math.sin((t - 1.7) * 40) * Math.exp(-(t - 1.7) * 7) * (t > 1.7 ? 1 : 0);
+      const ex = lerp(hand.R[0], hand.L[0], reach), ey = lerp(hand.R[1], hand.L[1], reach);
+      pts = resample(quad(hand.R, [(hand.R[0] + ex) / 2, (hand.R[1] + ey) / 2 + 26 + twang], [ex, ey]));
+      back = false; showStrand = reach > .05;
+    } else if (t >= 2.1 && t < RELEASE) {                   // behind the back and between the roots
+      const c = tooth.toWorld([202 - 26 * p, 350]);
+      pts = resample(quad(hand.R, c, hand.L));
+      showStrand = true;
+      lit = BULB_AT.map((_, i) => t < 5.5 ? ((i + beat) % 2 ? 1 : 0) : 1);
+    } else if (t >= RELEASE && t < REEL + .55) {            // thrown onto the tree, then reeled back in
+      const c = tooth.toWorld([226, 340]);
+      const held = resample(quad(hand.R, c, hand.L));
+      pts = GARLAND.map((g, i) => {
+        const q = eOut(seg(t, RELEASE + .015 * i, RELEASE + .45 + .015 * i));
+        let gx = lerp(held[i][0], g[0], q), gy = lerp(held[i][1], g[1], q) - 70 * Math.sin(Math.PI * q);
+        if (t >= REEL + .1) {                                // the near end leads the strand back to the right hand
+          const r = eIO(seg(t, REEL + .1 + .008 * i, REEL + .4 + .008 * i));
+          gx = lerp(gx, hand.R[0], r); gy = lerp(gy, hand.R[1], r) - 30 * Math.sin(Math.PI * r);
+        }
+        return [gx, gy];
+      });
+      showStrand = true;
+      lit = BULB_AT.map((_, i) => {
+        if (t < LIGHT_AT + .06 * i || t >= REEL + .05) return 0;
+        if (t < STAR_AT) return 1;
+        return (Math.floor(t * 5) + i) % 3 ? 1 : .55;      // gentle twinkle once the star is up
+      });
+    }
+    flossBack.setAttribute('visibility', showStrand && back ? 'visible' : 'hidden');
+    flossFront.setAttribute('visibility', showStrand && !back ? 'visible' : 'hidden');
+    if (showStrand) K.setD(back ? flossBack : flossFront, pathOf(pts));
+    drawBulbs(bulbsBack, pts, lit, showStrand && back);
+    drawBulbs(bulbsFront, pts, lit, showStrand && !back);
+
+    // ---- the star on top ----
+    const pop = seg(t, STAR_AT - .05, STAR_AT + .25), fade = seg(t, REEL + .3, REEL + .6);
+    const starS = pop >= 1 ? 1 + .06 * Math.sin(t * 7) : eOut(pop) * 1.25 - .25 * bump(pop, .7, 1);
+    starWrap.setAttribute('visibility', pop > 0 && fade < 1 ? 'visible' : 'hidden');
+    starWrap.setAttribute('transform', `translate(${TX} ${GROUND - 226}) rotate(${-90 * (1 - eOut(pop))}) scale(${Math.max(.01, starS * (1 - fade))})`);
+    starHalo.setAttribute('opacity', .18 + .1 * Math.sin(t * 9));
+    const tq = .05 * bump(t, STAR_AT - .05, STAR_AT + .2) + .03 * bump(t, RELEASE + .35, RELEASE + .6);
+    treeWrap.setAttribute('transform', `translate(${TX} ${GROUND}) scale(${1 + tq * .6} ${1 - tq})`);
+
+    // ---- stocking cap: pops up when the tooth spots the tree; the pompom swings on every move ----
+    const hop = bump(t, 1.0, 1.4) + .7 * leap;
+    hat.setAttribute('transform', `translate(0 ${-14 * Math.sin(Math.PI / 2 * clamp(hop))}) rotate(${6 * hop} 202 92)`);
+    const swing = 16 * Math.sin(t * 8) * (amp + .6 * leap + .5 * toss) + 6 * Math.sin(t * 3);
+    pom.setAttribute('transform', `rotate(${swing} 60 -60)`);
+
+    // ---- shadow ----
+    const lift = Math.max(0, -y);
+    shadow.setAttribute('cx', 202 + x + 14 * p);
+    shadow.setAttribute('rx', 86 * (1 - lift / 220));
+    shadow.setAttribute('opacity', .2 * (1 - lift / 160));
+
+    // ---- face ----
+    const gasp = at(1.0, 1.45), aim = at(1.45, 2.1) + at(5.5, 6.75), wow = at(6.75, 7.3), joy = at(7.3, 8.5);
+    let blink = 0;
+    for (const b of [0.55, 3.3, 8.9, 9.85]) blink = Math.max(blink, bump(t, b, b + .14));
+    const busy = gasp || aim || wow || joy;
+    const look = 5 * (at(1.0, 1.45) + at(5.9, 7.3) + at(REEL, REEL + .6));
+    tooth.face({
+      ex: look, ey: -3 * aim - 2 * wow, blink: busy ? 0 : blink,
+      big: gasp || wow, o: gasp || wow, focus: aim, flat: aim,
+      arcs: joy, open: joy,
+      smile: busy ? 0 : 1,
+      blush: joy ? 1 : at(2.1, 5.5) ? .8 : .5 * (at(0, 1.0) + at(8.5, 10))
+    });
+
+    // ---- snow: every flake falls a whole number of times per loop, so the loop is seamless ----
+    SNOW.forEach(([sx, k, off, dr, sz], i) => {
+      const f = ((t / T) * k + off) % 1;
+      snow[i].setAttribute('cx', sx + dr * Math.sin(TAU * (f * 2 + off)));
+      snow[i].setAttribute('cy', -70 + f * 420);
+      snow[i].setAttribute('r', 3.6 * sz);
+    });
+
+    // ---- sparkles: a ring of them when the star pops on, one where the strand comes home ----
+    const sp = seg(t, STAR_AT, STAR_AT + .6);
+    [[-30, -16], [30, -20], [0, 34]].forEach(([dx, dy], i) => K.sparkle(fx[i], TX + dx * (1 + sp), GROUND - 226 + dy * (1 + sp), sp, 30 * i, 1.5));
+    K.sparkle(fx[3], hand.R[0] + 8, hand.R[1] - 8, seg(t, REEL + .45, REEL + .8), 0, 1.3);
+  }
+
+  // ---- sound: an optional "Deck the Halls" loop at 120 bpm, scheduled against the animation clock ----
+  let audio = null, soundOn = false, lastStep = -1;
+  const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+  function voice(type, freq, at, dur, gain, glideTo) {
+    const o = audio.ctx.createOscillator(), g = audio.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, at);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, at + dur);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(gain, at + .01);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g).connect(audio.out); o.start(at); o.stop(at + dur + .05);
+    return o;
+  }
+  function noise(at, dur, gain, hp) {
+    const src = audio.ctx.createBufferSource(), f = audio.ctx.createBiquadFilter(), g = audio.ctx.createGain();
+    src.buffer = audio.noise; f.type = 'highpass'; f.frequency.value = hp;
+    g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f).connect(g).connect(audio.out); src.start(at); src.stop(at + dur + .02);
+  }
+  function kick(at) { voice('sine', 150, at, .22, .9, 42); }
+  function bass(n, at) {
+    const o = audio.ctx.createOscillator(), f = audio.ctx.createBiquadFilter(), g = audio.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = NOTE(n);
+    f.type = 'lowpass'; f.frequency.setValueAtTime(900, at); f.frequency.exponentialRampToValueAtTime(220, at + .2); f.Q.value = 6;
+    g.gain.setValueAtTime(.32, at); g.gain.exponentialRampToValueAtTime(0.0001, at + .22);
+    o.connect(f).connect(g).connect(audio.out); o.start(at); o.stop(at + .25);
+  }
+  const note = NOTE, hiss = noise;
+  /* Deck the Floss's song (the one on animations/deck.html): the traditional carol "Deck the Halls"
+     on celesta, sleigh bells, warm chord pads, a funk bass under the dance and a church-bell chime for the star */
+  function glock(n,at,gain){var f=note(n);voice("sine",f,at,0.9,gain);voice("triangle",f*2,at,0.25,gain*0.25);voice("sine",f*4,at,0.12,gain*0.15);}
+  function chime(n,at,gain){var f=note(n);[[1,1,2.4],[2,0.5,1.6],[2.76,0.35,1.1],[5.4,0.18,0.5]].forEach(function(p){voice("sine",f*p[0],at,p[2],gain*p[1]);});}
+  function bells(at,gain){for(var i=0;i<3;i++)hiss(at+i*0.018,0.05,gain*(1-i*0.25),7500);}
+  function pad(notes,at,dur,gain){notes.forEach(function(n){voice("triangle",note(n),at,dur,gain);});}
+  var CAROL={0:79,3:77,4:76,6:74,8:72,10:74,12:76,14:72,16:74,17:76,18:77,19:74,20:76,23:74,24:72,26:71,28:72,32:76,33:77,34:79,35:81,36:84};
+  var CHORDS={C:[36,[60,64,67]],F:[41,[60,65,69]],G:[43,[59,62,65,67]]}, PROG="CCFCGCGCFC";
+  function jingleStep(s,at){       // s: eighth note in the loop, 0..39
+    var ch=CHORDS[PROG.charAt(s>>2)], dance=s>=8&&s<22;
+    if(CAROL[s])glock(CAROL[s],at,0.14);
+    if(s%4===0)pad(ch[1],at,1.1,dance?0.022:0.035);
+    if(dance){
+      if(s%2===0)kick(at);
+      if(s%4===2)hiss(at,0.14,0.34,1400);
+      bells(at,s%2?0.06:0.11);
+      bass(ch[0]+[0,12,7,12][s%4],at);
+    } else {
+      bells(at,s%2?0.03:0.07);
+      if(s%4===0)voice("sine",note(ch[0]+12),at,1.0,0.18);
+    }
+    if(s===0)chime(60,at,0.08);
+    if(s===23)voice("sine",380,at+0.1,0.4,0.12,1600);
+    if(s===27)[96,91,88,84,91,96,100].forEach(function(n,i){glock(n,at+0.06*i,0.035);});
+    if(s===30){ chime(84,at+0.05,0.16); chime(79,at+0.05,0.08); kick(at+0.05); for(var i=0;i<8;i++)bells(at+0.05+i*0.05,0.09); }
+    if(s===37)voice("sine",1400,at+0.2,0.45,0.1,300);
+  }
+  const step = jingleStep;
+
+  // ---- playback (the kit's loop, plus a clock the sound can follow) ----
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const REST = 8.2;
+  let playing = !reduce, elapsed = reduce ? REST : 0, last = null;
+  const toggle = document.getElementById('toggle'), restart = document.getElementById('restart'), soundBtn = document.getElementById('sound');
+  window.renderAt = render;
+  render(elapsed);
+  function schedule() {
+    if (!soundOn || !playing || !audio) return;
+    const now = audio.ctx.currentTime;
+    const first = Math.floor(elapsed / .25) + 1, lastNeeded = Math.floor((elapsed + .3) / .25);
+    for (let k = Math.max(first, lastStep + 1); k <= lastNeeded; k++) {
+      step(((k % 40) + 40) % 40, now + (k * .25 - elapsed));
+      lastStep = k;
+    }
+  }
+  function frame(now) {
+    if (window.__manual) return;
+    if (last !== null && playing) elapsed += Math.min(.1, (now - last) / 1000);
+    last = now;
+    render(elapsed);
+    schedule();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  if (toggle) {
+    toggle.textContent = playing ? 'Pause' : 'Play';
+    toggle.addEventListener('click', () => { playing = !playing; toggle.textContent = playing ? 'Pause' : 'Play'; lastStep = Math.floor(elapsed / .25); });
+  }
+  if (restart) restart.addEventListener('click', () => { elapsed = 0; lastStep = -1; playing = true; if (toggle) toggle.textContent = 'Pause'; });
+  if (soundBtn) soundBtn.addEventListener('click', () => {
+    if (!audio) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) { soundBtn.textContent = 'No sound here'; soundBtn.disabled = true; return; }
+      const ctx = new Ctx(), comp = ctx.createDynamicsCompressor(), out = ctx.createGain();
+      out.gain.value = .55; out.connect(comp).connect(ctx.destination);
+      const buf = ctx.createBuffer(1, ctx.sampleRate * .5, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      audio = { ctx, out, noise: buf };
+    }
+    soundOn = !soundOn;
+    if (soundOn) { audio.ctx.resume(); lastStep = Math.floor(elapsed / .25); if (!playing) { playing = true; if (toggle) toggle.textContent = 'Pause'; } }
+    else audio.ctx.suspend();
+    soundBtn.setAttribute('aria-pressed', String(soundOn));
+    soundBtn.textContent = soundOn ? 'Sound on' : 'Sound';
+  });
+})();
+</script>
+</body>
+</html>
