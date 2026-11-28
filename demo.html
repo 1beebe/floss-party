@@ -546,8 +546,8 @@
   }
   /* ---- Seasonal dances bring their own song (the one on their animation page), played for `loops` 10-second loops:
      120 bpm, one 10-second loop, started when the dance's frame loads so the kicks land on its beats.
-     "spooky" is Floss-o'-Lantern's spooky-funk, "jingle" is Deck the Floss's jingle-funk. ---- */
-  var SONG_NAMES={spooky:"Pumpkin Patch Funk",jingle:"Tinsel Tooth Funk"};
+     "spooky" is Floss-o'-Lantern's spooky-funk, "jingle" is Deck the Floss's "Deck the Halls". ---- */
+  var SONG_NAMES={spooky:"Pumpkin Patch Funk",jingle:"Fa La La Floss"};
   function playSong(frame,loops,song){
     loops=loops||1;
     var c=ctx(); if(!c) return 10000*loops;
@@ -598,24 +598,32 @@
       if(s===28){ [52,55,59,62,66].forEach(function(n){voice("square",note(n),at,0.6,0.06);}); kick(at); hiss(at,0.3,0.3,2500); }
       if(s>=29&&s<=31)voice("sine",note([88,91,95][s-29]),at,0.4,0.12);
     }
-    /* Deck the Floss's jingle-funk (the one on animations/deck.html) */
-    function glock(n,at,gain){voice("sine",note(n),at,0.7,gain);voice("triangle",note(n+12),at,0.18,gain*0.4);}
-    function bells(at,gain){hiss(at,0.07,gain,6500);hiss(at+0.03,0.05,gain*0.6,9000);}
-    var INTRO=[79,76,79,84,83,79,81,79], WALK=[36,40,43,45,41,45,48,50,43,47,50,52,48,47,45,43], OUTRO=[88,86,84,79,81,84,0,0];
+    /* Deck the Floss's song (the one on animations/deck.html): the traditional carol "Deck the Halls"
+       on celesta, sleigh bells, warm chord pads, a funk bass under the dance and a church-bell chime for the star */
+    function glock(n,at,gain){var f=note(n);voice("sine",f,at,0.9,gain);voice("triangle",f*2,at,0.25,gain*0.25);voice("sine",f*4,at,0.12,gain*0.15);}
+    function chime(n,at,gain){var f=note(n);[[1,1,2.4],[2,0.5,1.6],[2.76,0.35,1.1],[5.4,0.18,0.5]].forEach(function(p){voice("sine",f*p[0],at,p[2],gain*p[1]);});}
+    function bells(at,gain){for(var i=0;i<3;i++)hiss(at+i*0.018,0.05,gain*(1-i*0.25),7500);}
+    function pad(notes,at,dur,gain){notes.forEach(function(n){voice("triangle",note(n),at,dur,gain);});}
+    var CAROL={0:79,3:77,4:76,6:74,8:72,10:74,12:76,14:72,16:74,17:76,18:77,19:74,20:76,23:74,24:72,26:71,28:72,32:76,33:77,34:79,35:81,36:84};
+    var CHORDS={C:[36,[60,64,67]],F:[41,[60,65,69]],G:[43,[59,62,65,67]]}, PROG="CCFCGCGCFC";
     function jingleStep(s,at){       // s: eighth note in the loop, 0..39
-      if(s<8){ glock(INTRO[s],at,0.1); bells(at,s%2?0.05:0.09); if(s===0)voice("sine",note(48),at,1.6,0.2); }
-      if(s>=8&&s<22){
+      var ch=CHORDS[PROG.charAt(s>>2)], dance=s>=8&&s<22;
+      if(CAROL[s])glock(CAROL[s],at,0.14);
+      if(s%4===0)pad(ch[1],at,1.1,dance?0.022:0.035);
+      if(dance){
         if(s%2===0)kick(at);
-        if(s%4===2)hiss(at,0.14,0.38,1400);
-        bells(at,s%2?0.07:0.12);
-        bass(WALK[(s-8)%16],at);
-        if(s%4===0)glock([76,79,77,74][((s-8)/4)%4],at,0.06);
+        if(s%4===2)hiss(at,0.14,0.34,1400);
+        bells(at,s%2?0.06:0.11);
+        bass(ch[0]+[0,12,7,12][s%4],at);
+      } else {
+        bells(at,s%2?0.03:0.07);
+        if(s%4===0)voice("sine",note(ch[0]+12),at,1.0,0.18);
       }
-      if(s===23)voice("sine",380,at+0.1,0.4,0.14,1600);
-      if(s===27)[72,76,79,84,88,91,96].forEach(function(n,i){glock(n,at+0.06*i,0.08);});
-      if(s===30){ [60,64,67,72].forEach(function(n){voice("square",note(n),at+0.05,0.6,0.05);}); kick(at+0.05); for(var i=0;i<6;i++)bells(at+0.05+i*0.06,0.1); }
-      if(s>=32&&s<38){ if(OUTRO[s-32])glock(OUTRO[s-32],at,0.08); bells(at,0.05); if(s%2===0)bass([48,43,45][(s-32)/2],at); }
-      if(s===37)voice("sine",1400,at+0.2,0.45,0.12,300);
+      if(s===0)chime(60,at,0.08);
+      if(s===23)voice("sine",380,at+0.1,0.4,0.12,1600);
+      if(s===27)[96,91,88,84,91,96,100].forEach(function(n,i){glock(n,at+0.06*i,0.035);});
+      if(s===30){ chime(84,at+0.05,0.16); chime(79,at+0.05,0.08); kick(at+0.05); for(var i=0;i<8;i++)bells(at+0.05+i*0.05,0.09); }
+      if(s===37)voice("sine",1400,at+0.2,0.45,0.1,300);
     }
     var step=song==="jingle"?jingleStep:spookyStep, started=false;
     function go(){
