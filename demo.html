@@ -544,9 +544,11 @@
     }
     return Math.round(bars*4*beat*1000);
   }
-  /* ---- Floss-o'-Lantern's own spooky-funk track (the one on animations/lantern.html), played for `loops` 10-second loops:
-     120 bpm, one 10-second loop, started when the dance's frame loads so the kicks land on its beats ---- */
-  function playSpooky(frame,loops){
+  /* ---- Seasonal dances bring their own song (the one on their animation page), played for `loops` 10-second loops:
+     120 bpm, one 10-second loop, started when the dance's frame loads so the kicks land on its beats.
+     "spooky" is Floss-o'-Lantern's spooky-funk, "jingle" is Deck the Floss's jingle-funk. ---- */
+  var SONG_NAMES={spooky:"Pumpkin Patch Funk",jingle:"Tinsel Tooth Funk"};
+  function playSong(frame,loops,song){
     loops=loops||1;
     var c=ctx(); if(!c) return 10000*loops;
     stopMusic();
@@ -582,7 +584,7 @@
       lfo.frequency.value=6.5;lg.gain.value=18;lfo.connect(lg);lg.connect(o.frequency);lfo.start(at);lfo.stop(at+1.15);
     }
     var ARP=[76,79,83,87,83,79], LINE=[40,40,43,40,45,46,47,50];
-    function step(s,at){              // s: eighth note in the loop, 0..39
+    function spookyStep(s,at){        // s: eighth note in the loop, 0..39
       var tl=s*0.25;
       if(tl<3||tl>=7.5){ voice("triangle",note(ARP[s%ARP.length]),at,0.5,tl>=7.5?0.08:0.1); if(s===0||s===32)voice("sine",note(28),at,1.6,0.25); }
       if(s===6){ theremin(at); voice("square",note(39),at,0.5,0.12,note(27)); }
@@ -596,7 +598,26 @@
       if(s===28){ [52,55,59,62,66].forEach(function(n){voice("square",note(n),at,0.6,0.06);}); kick(at); hiss(at,0.3,0.3,2500); }
       if(s>=29&&s<=31)voice("sine",note([88,91,95][s-29]),at,0.4,0.12);
     }
-    var started=false;
+    /* Deck the Floss's jingle-funk (the one on animations/deck.html) */
+    function glock(n,at,gain){voice("sine",note(n),at,0.7,gain);voice("triangle",note(n+12),at,0.18,gain*0.4);}
+    function bells(at,gain){hiss(at,0.07,gain,6500);hiss(at+0.03,0.05,gain*0.6,9000);}
+    var INTRO=[79,76,79,84,83,79,81,79], WALK=[36,40,43,45,41,45,48,50,43,47,50,52,48,47,45,43], OUTRO=[88,86,84,79,81,84,0,0];
+    function jingleStep(s,at){       // s: eighth note in the loop, 0..39
+      if(s<8){ glock(INTRO[s],at,0.1); bells(at,s%2?0.05:0.09); if(s===0)voice("sine",note(48),at,1.6,0.2); }
+      if(s>=8&&s<22){
+        if(s%2===0)kick(at);
+        if(s%4===2)hiss(at,0.14,0.38,1400);
+        bells(at,s%2?0.07:0.12);
+        bass(WALK[(s-8)%16],at);
+        if(s%4===0)glock([76,79,77,74][((s-8)/4)%4],at,0.06);
+      }
+      if(s===23)voice("sine",380,at+0.1,0.4,0.14,1600);
+      if(s===27)[72,76,79,84,88,91,96].forEach(function(n,i){glock(n,at+0.06*i,0.08);});
+      if(s===30){ [60,64,67,72].forEach(function(n){voice("square",note(n),at+0.05,0.6,0.05);}); kick(at+0.05); for(var i=0;i<6;i++)bells(at+0.05+i*0.06,0.1); }
+      if(s>=32&&s<38){ if(OUTRO[s-32])glock(OUTRO[s-32],at,0.08); bells(at,0.05); if(s%2===0)bass([48,43,45][(s-32)/2],at); }
+      if(s===37)voice("sine",1400,at+0.2,0.45,0.12,300);
+    }
+    var step=song==="jingle"?jingleStep:spookyStep, started=false;
     function go(){
       if(started||musicBus!==mst) return; started=true;
       var t0=c.currentTime+0.03;
@@ -668,8 +689,14 @@
      party was closed before it finished: then the next party replays it. */
   var DANCES=[
     {id:"lasso",secs:9},{id:"hoop",secs:8},{id:"limbo",secs:9.2},{id:"jumprope",secs:8},
-    {id:"swing",secs:8},{id:"whip",secs:9},{id:"web",secs:8},{id:"lantern",secs:21,song:"spooky",loops:2}
+    {id:"swing",secs:8},{id:"whip",secs:9},{id:"web",secs:8},{id:"lantern",secs:21,song:"spooky",loops:2,months:[10]},
+    {id:"deck",secs:21,song:"jingle",loops:2,months:[12]}
   ];
+  /* Seasonal dances only play in their months (1 = January): Floss-o'-Lantern in October,
+     Deck the Floss in December. They come back on their own every year, and count double
+     in the draw while they're in season. Add ?month=12 to the URL to preview a season. */
+  var SEASON_MONTH=(function(){ var m=/[?&]month=(\d{1,2})(?!\d)/.exec(location.search); return m?+m[1]:new Date().getMonth()+1; })();
+  function inSeason(d){ return !d.months || d.months.indexOf(SEASON_MONTH)>=0; }
   var TOOTH_CHANCE=0.6, LS_DANCE="flossparty.lastdance.v1", lastDance=null;
   var replayDance=null, currentDance=null;
   
@@ -677,13 +704,14 @@
     replayDance=id;
   }
   function pickDance(){
-    var again = replayDance && DANCES.filter(function(d){return d.id===replayDance;})[0];
+    var again = replayDance && DANCES.filter(function(d){return d.id===replayDance && inSeason(d);})[0];
     setReplay(null);
     if(again) return again;                        // finish the dance that got cut short
     var first = lastDance===null;
     var choice = null;
     if(first || Math.random()<TOOTH_CHANCE){
-      var pool = DANCES.filter(function(d){return d.id!==lastDance;});
+      var pool = DANCES.filter(function(d){return d.id!==lastDance && inSeason(d);});
+      pool = pool.concat(pool.filter(function(d){return d.months;}));   // in-season dances count double
       choice = pool[(Math.random()*pool.length)|0];
     }
     lastDance = choice ? choice.id : "disco";
@@ -707,13 +735,13 @@
     document.getElementById("trackName").textContent=trackName();
     var boom=p.querySelector(".boom");boom.style.animation="none";void boom.offsetWidth;boom.style.animation="";
     p.classList.add("on");p.setAttribute("aria-hidden","false");partyOn=true;partyAt=Date.now();
-    var dance=currentDance=pickDance(),spooky=!!(dance&&dance.song==="spooky");   // Floss-o'-Lantern brings its own song
-    if(spooky)document.getElementById("trackName").textContent="Pumpkin Patch Funk";
-    var bpm=spooky?120:104+((Math.random()*20)|0);
+    var dance=currentDance=pickDance(), song=dance&&dance.song;   // seasonal dances bring their own song
+    if(song) document.getElementById("trackName").textContent=SONG_NAMES[song];
+    var bpm=song?120:104+((Math.random()*20)|0);
     clearTimeout(danceT);document.getElementById("grid").classList.add("dancing");
     startFloor(bpm);launchConfetti();
     var danceMs=showDance(dance);
-    var dur=8200;if(!muted){try{dur=spooky?playSpooky(danceFrame,dance.loops):playGroove(bpm);}catch(e){}}
+    var dur=8200;if(!muted){try{dur=song?playSong(danceFrame,dance.loops,song):playGroove(bpm);}catch(e){}}
     clearTimeout(partyT);partyT=setTimeout(function(){endParty();},Math.max(dur+400,danceMs+400,4200));
   }
   function endParty(early){
